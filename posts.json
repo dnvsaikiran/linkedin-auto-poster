@@ -1,0 +1,12 @@
+[
+  {
+    "id": 1,
+    "posted": false,
+    "text": "Building EchoFox AI in public — week in review 🚀\n\nWe built EchoFox AI around a simple frustration: taking clean notes across meetings, lectures, and browser tabs shouldn't require switching five apps or paying steep per-minute transcription bills.\n\nWhat's live today at echofoxai.com:\n• 99-language transcription (including Original, Translate & Bilingual output for Hinglish and Tenglish)\n• Live Chrome tab capture + desktop app (macOS & Windows) with global voice dictation via Nora Pill\n• A permanent offline mode powered by faster-whisper and Ollama so your audio stays local when you want it to\n• Pro starts at $9/mo with 128+ summary templates and workspace integrations\n\nNext up: tightening our onboarding flow and cutting voice-to-action latency even further.\n\nWhat's the single most annoying part of your current note-taking workflow?\n\n#BuildInPublic #AI #Productivity #EchoFoxAI"
+  },
+  {
+    "id": 2,
+    "posted": false,
+    "text": "One architecture decision that saved us a lot of cost while scaling EchoFox AI:\n\nEarlier, we routed everything through a single cloud LLM/transcription provider. As usage grew across live meeting capture, voice dictation, and chat summaries, latency and unit economics started pulling in opposite directions.\n\nSplitting the pipeline changed everything:\n• Primary transcription now runs on Whisper Large v3 / Turbo for lower cost per hour\n• Fast summaries, chat, and bot replies run on low-latency inference with automatic failover\n• Plus a local faster-whisper + Ollama option for privacy-first users who prefer offline processing\n\nLesson learned building in public: optimize for reliability and failover early, not just benchmark speed.\n\nIf you're building with speech or LLM APIs, how are you handling provider failover?\n\n#BuildInPublic #AIAgents #IndieHacker #EchoFoxAI"
+  }
+]
