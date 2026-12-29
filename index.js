@@ -11,17 +11,67 @@ const POSTS_FILE = path.join(__dirname, "posts.json");
 const LINKEDIN_UGC_URL = "https://api.linkedin.com/v2/ugcPosts";
 const PORT = Number(process.env.PORT || 3000);
 
+const GITHUB_TOKEN = process.env.GITHUB_TOKEN?.trim() || "";
+const GITHUB_REPO =
+  process.env.GITHUB_REPO?.trim() || "dnvsaikiran/linkedin-auto-poster";
+const GITHUB_BRANCH = process.env.GITHUB_BRANCH?.trim() || "main";
+const GITHUB_POSTS_PATH = process.env.GITHUB_POSTS_PATH?.trim() || "posts.json";
+
+function githubHeaders() {
+  return {
+    Authorization: `Bearer ${GITHUB_TOKEN}`,
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+  };
+}
+
 async function loadPosts() {
+  if (GITHUB_TOKEN) {
+    const url = `https://api.github.com/repos/${GITHUB_REPO}/contents/${GITHUB_POSTS_PATH}`;
+    const res = await axios.get(url, {
+      headers: githubHeaders(),
+      params: { ref: GITHUB_BRANCH },
+      timeout: 20000,
+    });
+    const decoded = Buffer.from(res.data.content, "base64").toString("utf8");
+    const parsed = JSON.parse(decoded);
+    if (!Array.isArray(parsed)) {
+      throw new Error("posts.json on GitHub must contain a JSON array.");
+    }
+    return { posts: parsed, sha: res.data.sha, source: "github" };
+  }
+
   const raw = await fs.readFile(POSTS_FILE, "utf8");
   const parsed = JSON.parse(raw);
   if (!Array.isArray(parsed)) {
     throw new Error("posts.json must contain a JSON array of post objects.");
   }
-  return parsed;
+  return { posts: parsed, sha: null, source: "local" };
 }
 
-async function savePosts(posts) {
-  await fs.writeFile(POSTS_FILE, `${JSON.stringify(posts, null, 2)}\n`, "utf8");
+async function savePosts(posts, sha, postedId) {
+  const serialized = `${JSON.stringify(posts, null, 2)}\n`;
+
+  if (GITHUB_TOKEN) {
+    const url = `https://api.github.com/repos/${GITHUB_REPO}/contents/${GITHUB_POSTS_PATH}`;
+    await axios.put(
+      url,
+      {
+        message: `Mark post #${postedId} as posted`,
+        content: Buffer.from(serialized, "utf8").toString("base64"),
+        branch: GITHUB_BRANCH,
+        sha,
+      },
+      {
+        headers: githubHeaders(),
+        timeout: 20000,
+      }
+    );
+    return "github";
+  }
+
+  await fs.writeFile(POSTS_FILE, serialized, "utf8");
+  return "local";
 }
 
 async function publishToLinkedIn(text) {
@@ -43,9 +93,7 @@ async function publishToLinkedIn(text) {
     lifecycleState: "PUBLISHED",
     specificContent: {
       "com.linkedin.ugc.ShareContent": {
-        shareCommentary: {
-          text,
-        },
+        shareCommentary: { text },
         shareMediaCategory: "NONE",
       },
     },
@@ -67,13 +115,14 @@ async function publishToLinkedIn(text) {
 }
 
 async function runNextPost() {
-  const posts = await loadPosts();
+  const { posts, sha, source } = await loadPosts();
   const nextPost = posts.find((post) => post.posted === false);
 
   if (!nextPost) {
     return {
       ok: true,
       posted: false,
+      source,
       message: "No unposted drafts remaining in posts.json.",
     };
   }
@@ -82,13 +131,15 @@ async function runNextPost() {
 
   nextPost.posted = true;
   nextPost.postedAt = new Date().toISOString();
-  await savePosts(posts);
+  const savedTo = await savePosts(posts, sha, nextPost.id);
 
   return {
     ok: true,
     posted: true,
     id: nextPost.id,
     postedAt: nextPost.postedAt,
+    savedTo,
+    remaining: posts.filter((p) => p.posted === false).length,
     linkedInPostId: linkedInResponse?.id || null,
   };
 }
@@ -135,7 +186,11 @@ if (isCronMode) {
   app.use(express.json());
 
   app.get("/", (_req, res) => {
-    res.json({ ok: true, service: "LinkedIn Auto-Poster" });
+    res.json({
+      ok: true,
+      service: "LinkedIn Auto-Poster",
+      persistence: GITHUB_TOKEN ? "github" : "local",
+    });
   });
 
   app.post("/run-post", verifyCronSecret, async (_req, res) => {
@@ -153,6 +208,10 @@ if (isCronMode) {
   });
 
   app.listen(PORT, () => {
-    console.log(`LinkedIn Auto-Poster listening on port ${PORT}`);
+    console.log(
+      `LinkedIn Auto-Poster listening on port ${PORT} (persistence: ${
+        GITHUB_TOKEN ? "github" : "local"
+      })`
+    );
   });
 }
